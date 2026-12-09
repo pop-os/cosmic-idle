@@ -232,8 +232,39 @@ impl State {
     }
 }
 
+async fn caffeinate() -> zbus::Result<()> {
+    let connection = zbus::Connection::session().await?;
+    let proxy = zbus::proxy::Proxy::new(
+        &connection,
+        "org.freedesktop.ScreenSaver",
+        "/org/freedesktop/ScreenSaver",
+        "org.freedesktop.ScreenSaver",
+    )
+    .await?;
+    let cookie: u32 = proxy
+        .call("Inhibit", &("cosmic-idle", "caffeinate"))
+        .await?;
+    log::info!(
+        "Inhibited screensaver with cookie {}, killing this process will release it",
+        cookie
+    );
+    // Keep the connection open unless we're killed
+    std::future::pending::<()>().await;
+    Ok(())
+}
+
 fn main() {
     env_logger::init();
+
+    if let Some(arg) = std::env::args().nth(1)
+        && arg == "caffeinate"
+    {
+        if let Err(err) = zbus::block_on(caffeinate()) {
+            log::error!("failed to inhibit idle: {}", err);
+            std::process::exit(1);
+        }
+        return;
+    }
 
     let connection = Connection::connect_to_env().unwrap();
     let (globals, event_queue) = registry_queue_init::<State>(&connection).unwrap();
